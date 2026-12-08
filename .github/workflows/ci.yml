@@ -30,21 +30,21 @@ jobs:
           # The pinned 11.0 SDK runs the net11.0 tests; 10.0.x adds the runtime for the net10.0 tests.
           dotnet-version: 11.0.x
 
-      - name: Restore tools
-        run: dotnet tool restore
-
-      - name: Run GitVersion
-        id: gitversion
+      # The build must be given a version: without one the MSBuild default 1.0.0 is claimed
+      # and dotnet pack fails with ZAVERSION001 or ZAVERSION002. The manifest version plus a
+      # ci suffix is a valid SemVer prerelease, so a CI build never looks like a release.
+      - name: Compute CI version
+        id: ver
         run: |
-          VERSION=$(dotnet gitversion /showvariable SemVer)
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Package version: $VERSION"
+          base=$(jq -r '."."' .release-please-manifest.json)
+          echo "version=${base}-ci.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "Package version: ${base}-ci.${GITHUB_RUN_NUMBER}"
 
       - name: Restore
         run: dotnet restore
 
       - name: Build
-        run: dotnet build --no-restore -c Release -p:Version=${{ steps.gitversion.outputs.version }}
+        run: dotnet build --no-restore -c Release -p:Version=${{ steps.ver.outputs.version }}
 
       # --collect "XPlat Code Coverage" makes vstest load coverlet's in-proc collector,
       # which writes every module's hits when the test session ends. With the runsettings
@@ -71,8 +71,8 @@ jobs:
 
       - name: Pack
         run: |
-          dotnet pack src/ZeroAlloc.Notify/ZeroAlloc.Notify.csproj --no-build -c Release -p:PackageVersion=${{ steps.gitversion.outputs.version }} -o ./artifacts
-          dotnet pack src/ZeroAlloc.Notify.Generator/ZeroAlloc.Notify.Generator.csproj --no-build -c Release -p:PackageVersion=${{ steps.gitversion.outputs.version }} -o ./artifacts
+          dotnet pack src/ZeroAlloc.Notify/ZeroAlloc.Notify.csproj --no-build -c Release -p:PackageVersion=${{ steps.ver.outputs.version }} -o ./artifacts
+          dotnet pack src/ZeroAlloc.Notify.Generator/ZeroAlloc.Notify.Generator.csproj --no-build -c Release -p:PackageVersion=${{ steps.ver.outputs.version }} -o ./artifacts
 
   aot-smoke:
     runs-on: ubuntu-latest

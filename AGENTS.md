@@ -23,15 +23,14 @@ framework needs its own runtime. Warnings are errors, including RS0016 and RS001
 CI job `build` in `.github/workflows/ci.yml`:
 
 ```bash
-dotnet tool restore
-VERSION=$(dotnet gitversion /showvariable SemVer)
+VERSION="$(jq -r '."."' .release-please-manifest.json)-ci.1"
 dotnet restore
 dotnet build --no-restore -c Release -p:Version=$VERSION
 dotnet test --no-build -c Release --collect "XPlat Code Coverage" --settings coverage.runsettings --results-directory TestResults
 dotnet pack src/ZeroAlloc.Notify/ZeroAlloc.Notify.csproj --no-build -c Release -p:PackageVersion=$VERSION -o ./artifacts
 ```
 
-`$VERSION` is set by the second command of the block. It must be passed to the build too:
+`$VERSION` is the manifest version plus a `-ci.<run number>` suffix, set by the first command of the block (CI uses `github.run_number`). It must be passed to the build too:
 `dotnet pack` fails with ZAVERSION001 or ZAVERSION002 otherwise. The same job packs the Generator
 project the same way and gates coverage at 80 percent line coverage.
 

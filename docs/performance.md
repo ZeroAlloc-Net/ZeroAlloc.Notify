@@ -8,7 +8,7 @@ Where a setter allocates:
 
 - **No subscribers: 0 B.** The generated setter checks for subscribers before it creates the event args, so a change nobody listens to allocates nothing, for reference-type and value-type properties alike.
 - **With subscribers: 0 B** for reference-type properties and for value types stored inline, when the handlers complete synchronously. The property event args are a `readonly struct`, and their old and new values are `PropertyValue`s, which store a reference-type value as the reference and a value type of up to 16 bytes without references inline: `int`, `double`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, an enum, or a nullable of a type of at most 8 bytes such as `int?` or `DateTime?`. A larger struct, such as `Guid?` or `decimal?`, or a struct that contains references, is boxed once per value.
-- **Handlers that do not complete synchronously** allocate what any awaited `ValueTask` does: the setter's async state machine, and whatever the handlers allocate.
+- **Handlers that do not complete synchronously:** the setter returns the handler task as it is and adds nothing, so what remains is what the event dispatch allocates for a handler that has not completed: 336 B per call for one `PropertyChanged` handler and 408 B for five, with parallel dispatch, and 184 B for one handler with sequential dispatch. A pending `PropertyChanging` handler holds the assignment back, so the setter then continues in an async method after it: 480 B per call for one handler. Figures per call on 64-bit, gated in `PendingAllocationTests`. Before the non-async entry point the setter was an `async` method and added a 128 B state machine box to each of these, except for the pending `PropertyChanging` case, which cost 464 B.
 - **Dispatch:** sequential and parallel dispatch add nothing when the handlers complete synchronously.
 
 Before 2.0.0 the args were a `sealed class` with `object?` values: 40 B per raised event on 64-bit, plus a 24 B box for each `int` old and new value. [#237](https://github.com/ZeroAlloc-Net/ZeroAlloc.Notify/issues/237) made them allocation-free.
@@ -66,20 +66,26 @@ The test suite gates these numbers in `tests/ZeroAlloc.Notify.Tests/AllocationTe
 Every generated setter and `Raise*Async` method copies the event's handler to a local, checks it for subscribers, and only then creates the args. Simplified, for a property on a class with `PropertyChanged`:
 
 ```csharp
-public async ValueTask SetCountAsync(int value, CancellationToken ct = default)
+public ValueTask SetCountAsync(int value, CancellationToken ct = default)
 {
-    if (EqualityComparer<int>.Default.Equals(_count, value)) return;
-    var __old = _count;
-    _count = value;
-    var __changed = _propertyChangedAsync;
-    if (__changed.Count != 0)
-        await __changed.InvokeAsync(AsyncPropertyChangedEventArgs.Create<int>(nameof(Count), __old, value), ct);
+    try
+    {
+        if (EqualityComparer<int>.Default.Equals(_count, value)) return default;
+        var __old = _count;
+        _count = value;
+        var __changed = _propertyChangedAsync;
+        if (__changed.Count != 0)
+            return __changed.InvokeAsync(AsyncPropertyChangedEventArgs.Create<int>(nameof(Count), __old, value), ct);
+        return default;
+    }
+    catch (OperationCanceledException e) { return __NotifyCanceledAsync(e); }
+    catch (Exception e) { return ValueTask.FromException(e); }
 }
 ```
 
 ### 2. ValueTask
 
-All async paths return `ValueTask`. When there are no subscribers, or every handler completes synchronously, the setter completes synchronously and its async state machine is never moved to the heap.
+All async paths return `ValueTask`. The setter is a plain method, not an `async` one: with an unchanged value, no subscribers, or handlers that complete synchronously it returns without a state machine, and a handler that has not completed hands its own task back to the caller. Only a pending `PropertyChanging` handler makes the rest of the setter continue in an `async` method. A failure still comes back through the returned task, and a cancellation ends it `Canceled` with the original exception. The `catch` clauses and `__NotifyCanceledAsync` in the snippet above are what the generator emits for this.
 
 ### 3. Struct Event Args with Unboxed Values
 
@@ -99,13 +105,6 @@ A `PropertyValue` holds a reference-type value as the reference itself, and a va
 ### 4. Compile-Time Code Generation
 
 The Roslyn source generator analyzes your code at compile time and emits the dispatch code. No reflection happens at runtime.
-
-## Benchmark Environment
-
-- **Framework**: .NET 10.0.12, X64 RyuJIT x86-64-v3
-- **Processor**: Intel Core i9-12900HK
-- **OS**: Windows 11
-- **BenchmarkDotNet Version**: 0.15.8
 
 ## Running Benchmarks
 

@@ -48,8 +48,9 @@ public class NotifyComparisonBenchmarks
         => _fody.Name = string.Equals(_fody.Name, "a", StringComparison.Ordinal) ? "b" : "a";
 
     /// <summary>
-    /// ZeroAlloc.Notify, fully awaitable ValueTask. Allocates the PropertyChanged args object;
-    /// PropertyChanging has no subscribers here, so its args are never created.
+    /// ZeroAlloc.Notify, fully awaitable ValueTask. Allocates nothing here: the args are a struct
+    /// and the handlers complete synchronously. PropertyChanging has no subscribers, so its args
+    /// are never created.
     /// </summary>
     [Benchmark]
     public ValueTask ZeroAlloc_SetNameAsync()

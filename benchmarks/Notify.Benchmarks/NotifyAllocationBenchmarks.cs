@@ -4,9 +4,9 @@ using Notify.Benchmarks.Models;
 namespace Notify.Benchmarks;
 
 /// <summary>
-/// Where a ZeroAlloc.Notify setter allocates. With no subscribers a change allocates nothing.
-/// With subscribers each raised event allocates its args object, and a value-type property also
-/// boxes the old and new value into it. The tests in AllocationTests gate these numbers.
+/// Where a ZeroAlloc.Notify setter allocates. With no subscribers a change allocates nothing, and
+/// with handlers that complete synchronously it allocates nothing either: the event args are a
+/// struct and a small value type is stored inline. The tests in AllocationTests gate these numbers.
 /// </summary>
 [MemoryDiagnoser]
 public class NotifyAllocationBenchmarks
@@ -33,12 +33,12 @@ public class NotifyAllocationBenchmarks
     [Benchmark]
     public ValueTask SetCount_NoSubscribers() => _unobserved.SetCountAsync(++_next);
 
-    /// <summary>Reference-type property, five PropertyChanged handlers: the args object.</summary>
+    /// <summary>Reference-type property, five PropertyChanged handlers that complete synchronously: expected 0 B.</summary>
     [Benchmark]
     public ValueTask SetName_FiveSubscribers()
         => _observed.SetNameAsync(string.Equals(_observed.Name, "a", StringComparison.Ordinal) ? "b" : "a");
 
-    /// <summary>Value-type property, five PropertyChanged handlers: the args object and two boxes.</summary>
+    /// <summary>Value-type property, five PropertyChanged handlers that complete synchronously: expected 0 B, no boxing.</summary>
     [Benchmark]
     public ValueTask SetCount_FiveSubscribers() => _observed.SetCountAsync(++_next);
 }

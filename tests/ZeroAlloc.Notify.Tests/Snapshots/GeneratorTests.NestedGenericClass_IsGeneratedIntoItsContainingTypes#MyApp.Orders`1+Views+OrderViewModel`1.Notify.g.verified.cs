@@ -50,19 +50,51 @@ partial record struct Orders<TKey>
                 return __handler.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs.Create(propertyName, oldValue, newValue), ct);
             }
 
+            private static async global::System.Threading.Tasks.ValueTask __NotifyCanceledAsync(global::System.OperationCanceledException exception)
+            {
+                await global::System.Threading.Tasks.Task.CompletedTask;
+                global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception).Throw();
+            }
+
             public TKey? Id
             {
                 get => _id;
                 private set => _id = value;
             }
 
-            public async global::System.Threading.Tasks.ValueTask SetIdAsync(TKey? value, global::System.Threading.CancellationToken ct = default)
+            public global::System.Threading.Tasks.ValueTask SetIdAsync(TKey? value, global::System.Threading.CancellationToken ct = default)
             {
-                if (global::System.Collections.Generic.EqualityComparer<TKey?>.Default.Equals(_id, value)) return;
-                var __old = _id;
-                var __changing = _propertyChangingAsync;
-                if (__changing.Count != 0)
-                    await __changing.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs.Create<TKey?>(nameof(Id), __old, value), ct).ConfigureAwait(false);
+                try
+                {
+                    if (global::System.Collections.Generic.EqualityComparer<TKey?>.Default.Equals(_id, value)) return default;
+                    var __old = _id;
+                    var __changing = _propertyChangingAsync;
+                    if (__changing.Count != 0)
+                    {
+                        var __pending = __changing.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs.Create<TKey?>(nameof(Id), __old, value), ct);
+                        if (!__pending.IsCompletedSuccessfully)
+                            return __SetIdContinueAsync(__pending, __old, value, ct);
+                        __pending.GetAwaiter().GetResult();
+                    }
+                    _id = value;
+                    var __changed = _propertyChangedAsync;
+                    if (__changed.Count != 0)
+                        return __changed.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs.Create<TKey?>(nameof(Id), __old, value), ct);
+                    return default;
+                }
+                catch (global::System.OperationCanceledException __oce)
+                {
+                    return __NotifyCanceledAsync(__oce);
+                }
+                catch (global::System.Exception __ex)
+                {
+                    return global::System.Threading.Tasks.ValueTask.FromException(__ex);
+                }
+            }
+
+            private async global::System.Threading.Tasks.ValueTask __SetIdContinueAsync(global::System.Threading.Tasks.ValueTask __pending, TKey? __old, TKey? value, global::System.Threading.CancellationToken ct)
+            {
+                await __pending.ConfigureAwait(false);
                 _id = value;
                 var __changed = _propertyChangedAsync;
                 if (__changed.Count != 0)
@@ -75,13 +107,39 @@ partial record struct Orders<TKey>
                 private set => _payload = value;
             }
 
-            public async global::System.Threading.Tasks.ValueTask SetPayloadAsync(@event? value, global::System.Threading.CancellationToken ct = default)
+            public global::System.Threading.Tasks.ValueTask SetPayloadAsync(@event? value, global::System.Threading.CancellationToken ct = default)
             {
-                if (global::System.Collections.Generic.EqualityComparer<@event?>.Default.Equals(_payload, value)) return;
-                var __old = _payload;
-                var __changing = _propertyChangingAsync;
-                if (__changing.Count != 0)
-                    await __changing.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs.Create<@event?>(nameof(Payload), __old, value), global::ZeroAlloc.AsyncEvents.InvokeMode.Sequential, ct).ConfigureAwait(false);
+                try
+                {
+                    if (global::System.Collections.Generic.EqualityComparer<@event?>.Default.Equals(_payload, value)) return default;
+                    var __old = _payload;
+                    var __changing = _propertyChangingAsync;
+                    if (__changing.Count != 0)
+                    {
+                        var __pending = __changing.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs.Create<@event?>(nameof(Payload), __old, value), global::ZeroAlloc.AsyncEvents.InvokeMode.Sequential, ct);
+                        if (!__pending.IsCompletedSuccessfully)
+                            return __SetPayloadContinueAsync(__pending, __old, value, ct);
+                        __pending.GetAwaiter().GetResult();
+                    }
+                    _payload = value;
+                    var __changed = _propertyChangedAsync;
+                    if (__changed.Count != 0)
+                        return __changed.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs.Create<@event?>(nameof(Payload), __old, value), global::ZeroAlloc.AsyncEvents.InvokeMode.Sequential, ct);
+                    return default;
+                }
+                catch (global::System.OperationCanceledException __oce)
+                {
+                    return __NotifyCanceledAsync(__oce);
+                }
+                catch (global::System.Exception __ex)
+                {
+                    return global::System.Threading.Tasks.ValueTask.FromException(__ex);
+                }
+            }
+
+            private async global::System.Threading.Tasks.ValueTask __SetPayloadContinueAsync(global::System.Threading.Tasks.ValueTask __pending, @event? __old, @event? value, global::System.Threading.CancellationToken ct)
+            {
+                await __pending.ConfigureAwait(false);
                 _payload = value;
                 var __changed = _propertyChangedAsync;
                 if (__changed.Count != 0)

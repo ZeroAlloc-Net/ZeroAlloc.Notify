@@ -129,11 +129,17 @@ public class PendingAllocationTests
         }, "SetNameAsync, unchanged value, no subscribers");
     }
 
-    // Figures per call on 64-bit, measured on net10.0 Release before the setter got a non-async
-    // entry point: the setter's async state machine box plus whatever AsyncEvents allocates for a
-    // handler that has not completed.
-    private const int PendingOneChanged = 464;
-    private const int PendingFiveChanged = 536;
-    private const int PendingSequentialOneChanged = 312;
-    private const int PendingOneChanging = 464;
+    // Figures per call on 64-bit, measured on net10.0 Release. What remains is what AsyncEvents
+    // allocates for a handler that has not completed, 336 B for one handler and 408 B for five. The
+    // setter itself returns that task as it is and adds nothing. Before the setter was a plain
+    // method, an async state machine box of 128 B came on top: 464, 536 and 312 B for the
+    // sequential case, which here is 184 B.
+    private const int PendingOneChanged = 336;
+    private const int PendingFiveChanged = 408;
+    private const int PendingSequentialOneChanged = 184;
+
+    // A pending PropertyChanging handler holds the assignment back, so the setter continues in an
+    // async method after it: 336 B from AsyncEvents plus that method's 144 B state machine box,
+    // which holds the pending task. It was 464 B, so this path costs 16 B more than before.
+    private const int PendingOneChanging = 480;
 }

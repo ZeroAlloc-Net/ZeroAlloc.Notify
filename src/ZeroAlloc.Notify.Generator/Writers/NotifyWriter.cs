@@ -142,7 +142,7 @@ internal static class NotifyWriter
         sb.AppendLine("    }");
         sb.AppendLine("    #pragma warning restore MA0046");
         sb.AppendLine();
-        // With no subscribers the args are never created. See WriteSetterRaise for why the
+        // With no subscribers the args are never created. See WriteFieldMember for why the
         // handler is copied to a local before the check.
         sb.AppendLine(raiseSignature);
         sb.AppendLine("    {");
@@ -155,8 +155,27 @@ internal static class NotifyWriter
 
     private static void WriteFieldMembers(StringBuilder sb, NotifyClassModel model)
     {
+        if (model.Fields.Count > 0)
+            WriteCancellationHelper(sb);
         foreach (var field in model.Fields)
             WriteFieldMember(sb, model, field);
+    }
+
+    /// <summary>
+    /// A setter is not an async method, so an <c>OperationCanceledException</c> thrown before it
+    /// returns a task cannot end the task Canceled by itself. This helper does what the async
+    /// builder did for the old async setter: it rethrows the very exception from an async method,
+    /// so the returned task is Canceled and awaiting it throws the original instance. Failure path
+    /// only, so it may allocate.
+    /// </summary>
+    private static void WriteCancellationHelper(StringBuilder sb)
+    {
+        sb.AppendLine("    private static async global::System.Threading.Tasks.ValueTask __NotifyCanceledAsync(global::System.OperationCanceledException exception)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        await global::System.Threading.Tasks.Task.CompletedTask;");
+        sb.AppendLine("        global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception).Throw();");
+        sb.AppendLine("    }");
+        sb.AppendLine();
     }
 
     private static void WriteFieldMember(StringBuilder sb, NotifyClassModel model, ObservableFieldModel field)
@@ -167,45 +186,88 @@ internal static class NotifyWriter
         sb.AppendLine($"        private set => {field.FieldName} = value;");
         sb.AppendLine("    }");
         sb.AppendLine();
-        sb.AppendLine($"    public async global::System.Threading.Tasks.ValueTask Set{field.PropertyName}Async({field.TypeName} value, global::System.Threading.CancellationToken ct = default)");
-        sb.AppendLine("    {");
-        sb.AppendLine($"        if (global::System.Collections.Generic.EqualityComparer<{field.TypeName}>.Default.Equals({field.FieldName}, value)) return;");
-        sb.AppendLine($"        var __old = {field.FieldName};");
+        WriteSetter(sb, model, field);
         if (model.NotifyPropertyChanging)
-            WriteSetterRaise(sb, model, field, "_propertyChangingAsync", "__changing", "global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs");
-        sb.AppendLine($"        {field.FieldName} = value;");
+            WriteSetterContinuation(sb, model, field);
+    }
+
+    private static void WriteSetter(StringBuilder sb, NotifyClassModel model, ObservableFieldModel field)
+    {
+        // The setter is a plain method, not an async one: an async method pays for its state machine
+        // on every call, even when the value is unchanged or nobody listens. This entry point
+        // finishes synchronously on those paths and when every handler completes synchronously,
+        // and only a handler that has not completed makes the call continue in an async method.
+        // The try block keeps what the async method did: no failure is thrown to the caller,
+        // it comes back through the returned task.
+        // The subscriber check comes first, so with nobody listening the args are not even created.
+        // With subscribers nothing is allocated either: the args are a struct, and Create stores the
+        // old and new values as typed PropertyValues, which keep a small value type inline instead
+        // of boxing it. Each handler is copied to a local once and both the check and the invoke
+        // use that copy, the same single read the event raise in AsyncEventHandler does.
+        // Registration swaps the callback array atomically, so a race only shifts which side of the
+        // raise a concurrent subscriber lands on: one removed after the check gets no call and the
+        // args go unused, one added after the check is treated as having subscribed after the raise.
+        sb.AppendLine($"    public global::System.Threading.Tasks.ValueTask Set{field.PropertyName}Async({field.TypeName} value, global::System.Threading.CancellationToken ct = default)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        try");
+        sb.AppendLine("        {");
+        sb.AppendLine($"            if (global::System.Collections.Generic.EqualityComparer<{field.TypeName}>.Default.Equals({field.FieldName}, value)) return default;");
+        sb.AppendLine($"            var __old = {field.FieldName};");
+        if (model.NotifyPropertyChanging)
+        {
+            sb.AppendLine("            var __changing = _propertyChangingAsync;");
+            sb.AppendLine("            if (__changing.Count != 0)");
+            sb.AppendLine("            {");
+            sb.AppendLine($"                var __pending = __changing.InvokeAsync({ArgsExpression(field, "global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs")}, {ModeOverride(model, field)}ct);");
+            sb.AppendLine("                if (!__pending.IsCompletedSuccessfully)");
+            sb.AppendLine($"                    return __Set{field.PropertyName}ContinueAsync(__pending, __old, value, ct);");
+            sb.AppendLine("                __pending.GetAwaiter().GetResult();");
+            sb.AppendLine("            }");
+        }
+        sb.AppendLine($"            {field.FieldName} = value;");
         if (model.NotifyPropertyChanged)
-            WriteSetterRaise(sb, model, field, "_propertyChangedAsync", "__changed", "global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs");
+        {
+            sb.AppendLine("            var __changed = _propertyChangedAsync;");
+            sb.AppendLine("            if (__changed.Count != 0)");
+            sb.AppendLine($"                return __changed.InvokeAsync({ArgsExpression(field, "global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs")}, {ModeOverride(model, field)}ct);");
+        }
+        sb.AppendLine("            return default;");
+        sb.AppendLine("        }");
+        sb.AppendLine("        catch (global::System.OperationCanceledException __oce)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            return __NotifyCanceledAsync(__oce);");
+        sb.AppendLine("        }");
+        sb.AppendLine("        catch (global::System.Exception __ex)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            return global::System.Threading.Tasks.ValueTask.FromException(__ex);");
+        sb.AppendLine("        }");
         sb.AppendLine("    }");
         sb.AppendLine();
     }
 
-    /// <summary>
-    /// Raises a change event from a setter. The subscriber check comes first, so with nobody
-    /// listening the args are not even created. With subscribers nothing is allocated either: the
-    /// args are a struct, and <c>Create</c> stores the old and new values as typed
-    /// <c>PropertyValue</c>s, which keep a small value type inline instead of boxing it.
-    /// <para>
-    /// The handler is copied to a local once and both the check and the invoke use that copy,
-    /// the same single read the event raise in AsyncEventHandler does. Registration swaps the
-    /// callback array atomically, so a race only shifts which side of the raise a concurrent
-    /// subscriber lands on: one removed after the check gets no call and the args go unused,
-    /// one added after the check is treated as having subscribed after the raise.
-    /// </para>
-    /// </summary>
-    private static void WriteSetterRaise(
-        StringBuilder sb,
-        NotifyClassModel model,
-        ObservableFieldModel field,
-        string fieldName,
-        string localName,
-        string argsType)
+    // Only reached when a PropertyChanging handler has not completed: the rest of the setter
+    // runs after it, in the same order as before.
+    private static void WriteSetterContinuation(StringBuilder sb, NotifyClassModel model, ObservableFieldModel field)
     {
-        var modeOverride = field.Sequential && !model.ClassLevelSequential
+        sb.AppendLine($"    private async global::System.Threading.Tasks.ValueTask __Set{field.PropertyName}ContinueAsync(global::System.Threading.Tasks.ValueTask __pending, {field.TypeName} __old, {field.TypeName} value, global::System.Threading.CancellationToken ct)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        await __pending.ConfigureAwait(false);");
+        sb.AppendLine($"        {field.FieldName} = value;");
+        if (model.NotifyPropertyChanged)
+        {
+            sb.AppendLine("        var __changed = _propertyChangedAsync;");
+            sb.AppendLine("        if (__changed.Count != 0)");
+            sb.AppendLine($"            await __changed.InvokeAsync({ArgsExpression(field, "global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs")}, {ModeOverride(model, field)}ct).ConfigureAwait(false);");
+        }
+        sb.AppendLine("    }");
+        sb.AppendLine();
+    }
+
+    private static string ArgsExpression(ObservableFieldModel field, string argsType)
+        => $"{argsType}.Create<{field.TypeName}>(nameof({field.PropertyName}), __old, value)";
+
+    private static string ModeOverride(NotifyClassModel model, ObservableFieldModel field)
+        => field.Sequential && !model.ClassLevelSequential
             ? "global::ZeroAlloc.AsyncEvents.InvokeMode.Sequential, "
             : "";
-        sb.AppendLine($"        var {localName} = {fieldName};");
-        sb.AppendLine($"        if ({localName}.Count != 0)");
-        sb.AppendLine($"            await {localName}.InvokeAsync({argsType}.Create<{field.TypeName}>(nameof({field.PropertyName}), __old, value), {modeOverride}ct).ConfigureAwait(false);");
-    }
 }

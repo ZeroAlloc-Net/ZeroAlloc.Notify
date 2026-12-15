@@ -44,19 +44,51 @@ partial class MyViewModel : global::ZeroAlloc.Notify.INotifyPropertyChangedAsync
         return __handler.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs.Create(propertyName, oldValue, newValue), ct);
     }
 
+    private static async global::System.Threading.Tasks.ValueTask __NotifyCanceledAsync(global::System.OperationCanceledException exception)
+    {
+        await global::System.Threading.Tasks.Task.CompletedTask;
+        global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception).Throw();
+    }
+
     public string Name
     {
         get => _name;
         private set => _name = value;
     }
 
-    public async global::System.Threading.Tasks.ValueTask SetNameAsync(string value, global::System.Threading.CancellationToken ct = default)
+    public global::System.Threading.Tasks.ValueTask SetNameAsync(string value, global::System.Threading.CancellationToken ct = default)
     {
-        if (global::System.Collections.Generic.EqualityComparer<string>.Default.Equals(_name, value)) return;
-        var __old = _name;
-        var __changing = _propertyChangingAsync;
-        if (__changing.Count != 0)
-            await __changing.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs.Create<string>(nameof(Name), __old, value), ct).ConfigureAwait(false);
+        try
+        {
+            if (global::System.Collections.Generic.EqualityComparer<string>.Default.Equals(_name, value)) return default;
+            var __old = _name;
+            var __changing = _propertyChangingAsync;
+            if (__changing.Count != 0)
+            {
+                var __pending = __changing.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs.Create<string>(nameof(Name), __old, value), ct);
+                if (!__pending.IsCompletedSuccessfully)
+                    return __SetNameContinueAsync(__pending, __old, value, ct);
+                __pending.GetAwaiter().GetResult();
+            }
+            _name = value;
+            var __changed = _propertyChangedAsync;
+            if (__changed.Count != 0)
+                return __changed.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs.Create<string>(nameof(Name), __old, value), ct);
+            return default;
+        }
+        catch (global::System.OperationCanceledException __oce)
+        {
+            return __NotifyCanceledAsync(__oce);
+        }
+        catch (global::System.Exception __ex)
+        {
+            return global::System.Threading.Tasks.ValueTask.FromException(__ex);
+        }
+    }
+
+    private async global::System.Threading.Tasks.ValueTask __SetNameContinueAsync(global::System.Threading.Tasks.ValueTask __pending, string __old, string value, global::System.Threading.CancellationToken ct)
+    {
+        await __pending.ConfigureAwait(false);
         _name = value;
         var __changed = _propertyChangedAsync;
         if (__changed.Count != 0)
@@ -69,13 +101,39 @@ partial class MyViewModel : global::ZeroAlloc.Notify.INotifyPropertyChangedAsync
         private set => _count = value;
     }
 
-    public async global::System.Threading.Tasks.ValueTask SetCountAsync(int value, global::System.Threading.CancellationToken ct = default)
+    public global::System.Threading.Tasks.ValueTask SetCountAsync(int value, global::System.Threading.CancellationToken ct = default)
     {
-        if (global::System.Collections.Generic.EqualityComparer<int>.Default.Equals(_count, value)) return;
-        var __old = _count;
-        var __changing = _propertyChangingAsync;
-        if (__changing.Count != 0)
-            await __changing.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs.Create<int>(nameof(Count), __old, value), ct).ConfigureAwait(false);
+        try
+        {
+            if (global::System.Collections.Generic.EqualityComparer<int>.Default.Equals(_count, value)) return default;
+            var __old = _count;
+            var __changing = _propertyChangingAsync;
+            if (__changing.Count != 0)
+            {
+                var __pending = __changing.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs.Create<int>(nameof(Count), __old, value), ct);
+                if (!__pending.IsCompletedSuccessfully)
+                    return __SetCountContinueAsync(__pending, __old, value, ct);
+                __pending.GetAwaiter().GetResult();
+            }
+            _count = value;
+            var __changed = _propertyChangedAsync;
+            if (__changed.Count != 0)
+                return __changed.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs.Create<int>(nameof(Count), __old, value), ct);
+            return default;
+        }
+        catch (global::System.OperationCanceledException __oce)
+        {
+            return __NotifyCanceledAsync(__oce);
+        }
+        catch (global::System.Exception __ex)
+        {
+            return global::System.Threading.Tasks.ValueTask.FromException(__ex);
+        }
+    }
+
+    private async global::System.Threading.Tasks.ValueTask __SetCountContinueAsync(global::System.Threading.Tasks.ValueTask __pending, int __old, int value, global::System.Threading.CancellationToken ct)
+    {
+        await __pending.ConfigureAwait(false);
         _count = value;
         var __changed = _propertyChangedAsync;
         if (__changed.Count != 0)

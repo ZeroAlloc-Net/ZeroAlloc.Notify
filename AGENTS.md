@@ -4,6 +4,10 @@ Source-generated, awaitable `INotifyPropertyChanged` for .NET. Two packages ship
 (runtime types, bundles the generator) and `ZeroAlloc.Notify.Generator` (the Roslyn incremental
 generator, `netstandard2.0`). `samples/` and `benchmarks/` do not ship.
 
+## Product-line standards
+
+This repository is part of a .NET product line. Read the [product-line standards](https://github.com/MarcelRoozekrans/product-line/blob/main/standards.md) before changing anything: they hold the rules for every product, including how to build (a failing test first, the cause before a fix, build and test output before calling work done) and what may appear in commits, pull requests and issues. Build sessions do not use superpowers. This file adds what is specific to this repository.
+
 ## Layout
 
 - `src/ZeroAlloc.Notify.Generator` emits all plumbing; `Writers/NotifyWriter.cs` writes the output.

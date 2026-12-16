@@ -8,7 +8,7 @@ Where a setter allocates:
 
 - **No subscribers: 0 B.** The generated setter checks for subscribers before it creates the event args, so a change nobody listens to allocates nothing, for reference-type and value-type properties alike.
 - **With subscribers: 0 B** for reference-type properties and for value types stored inline, when the handlers complete synchronously. The property event args are a `readonly struct`, and their old and new values are `PropertyValue`s, which store a reference-type value as the reference and a value type of up to 16 bytes without references inline: `int`, `double`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, an enum, or a nullable of a type of at most 8 bytes such as `int?` or `DateTime?`. A larger struct, such as `Guid?` or `decimal?`, or a struct that contains references, is boxed once per value.
-- **Handlers that do not complete synchronously** allocate what any awaited `ValueTask` does: the setter's async state machine, and whatever the handlers allocate.
+- **Handlers that do not complete synchronously:** the setter returns the handler task as it is and adds nothing, so what remains is what the event dispatch allocates for a handler that has not completed: 336 B per call for one `PropertyChanged` handler and 408 B for five, with parallel dispatch, and 184 B for one handler with sequential dispatch. A pending `PropertyChanging` handler holds the assignment back, so the setter then continues in an async method after it: 480 B per call for one handler. Figures per call on 64-bit, gated in `PendingAllocationTests`. Before the non-async entry point the setter was an `async` method and added a 128 B state machine box to each of these, except for the pending `PropertyChanging` case, which cost 464 B.
 - **Dispatch:** sequential and parallel dispatch add nothing when the handlers complete synchronously.
 
 Before 2.0.0 the args were a `sealed class` with `object?` values: 40 B per raised event on 64-bit, plus a 24 B box for each `int` old and new value. [#237](https://github.com/ZeroAlloc-Net/ZeroAlloc.Notify/issues/237) made them allocation-free.
@@ -18,39 +18,38 @@ Before 2.0.0 the args were a `sealed class` with `object?` values: 40 B per rais
 ### Property Notifications — 4-way comparison
 
 <!-- BENCH:START -->
-_Last refreshed: 2026-11-21_
+_Last refreshed: 2026-12-16_
 
 ```
-BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-AMD EPYC 7763 2.59GHz, 1 CPU, 4 logical and 2 physical cores
-.NET SDK 11.0.100
-  [Host]     : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v3
-  DefaultJob : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v3
+BenchmarkDotNet v0.15.8, Windows 11 (10.0.26300)
+12th Gen Intel Core i9-12900HK 2.50GHz, 1 CPU, 20 logical and 14 physical cores
+.NET SDK 11.0.101
+  [Host] : .NET 10.0.16, X64 RyuJIT x86-64-v3
 ```
 
 > Allocations are exact. Speed is shown as same-run ratios; absolute timings are not published.
 
-Measured with version 2.0 by the `full` job of the Benchmarks workflow, on a GitHub-hosted Linux runner, on .NET 10, out of process, in one launch. Ratio is each row's mean time relative to the hand-written `INotifyPropertyChanged` in the same run. A shared runner is noisier than a pinned, idle machine, so treat differences of a few hundredths as noise. All four libraries have five handlers attached, to mirror a realistic MVVM scenario. CommunityToolkit.Mvvm 8.4.2, PropertyChanged.Fody 4.1.0.
+Measured on a dedicated machine, a laptop on AC power in the high performance plan, with .NET 10, out of process, in three launches (`--launchCount 3`), not pinned to cores. Ratio is each row's mean time relative to the hand-written `INotifyPropertyChanged` in the same run, and the range is the lowest and highest ratio of the three launches. All four libraries have five handlers attached, to mirror a realistic MVVM scenario. CommunityToolkit.Mvvm 8.4.2, PropertyChanged.Fody 4.1.0. The earlier table came from a shared Linux runner in one launch.
 
-| Library | Ratio, .NET 10 | Allocated | Async support |
-|---|---:|---:|:---:|
-| Manual `INotifyPropertyChanged` (baseline) | 1.00 | 24 B | ❌ |
-| PropertyChanged.Fody | **0.76** | **0 B** | ❌ |
-| CommunityToolkit.Mvvm | 1.35 | 0 B | ❌ |
-| **ZeroAlloc.Notify** | **1.52** | **0 B** | ✅ |
+| Library | Ratio, .NET 10 | Launch range | Allocated | Async support |
+|---|---:|---:|---:|:---:|
+| Manual `INotifyPropertyChanged` (baseline) | 1.00 | | 24 B | ❌ |
+| PropertyChanged.Fody | **0.89** | 0.88–0.89 | **0 B** | ❌ |
+| CommunityToolkit.Mvvm | 1.68 | 1.65–1.73 | 0 B | ❌ |
+| **ZeroAlloc.Notify** | **1.60** | 1.56–1.64 | **0 B** | ✅ |
 
-**Honest framing**: ZA.Notify is the slowest of the four in this run: slower than a hand-written `INotifyPropertyChanged`, Fody and CommunityToolkit.Mvvm. Its 0 B is what this run measured, and `AllocationTests` gates it exactly. The view model also declares `PropertyChanging`, which has no subscribers here, so its args are never created. The other three are pure sync and cannot `await` propagation.
+**Honest framing**: ZA.Notify is the slower than a hand-written `INotifyPropertyChanged` and Fody in this run, and a little faster than CommunityToolkit.Mvvm. Its 0 B is what this run measured, and `AllocationTests` gates it exactly. The view model also declares `PropertyChanging`, which has no subscribers here, so its args are never created. The other three are pure sync and cannot `await` propagation.
 
-**ZA.Notify is the only library here that supports async handlers.** The trade-off is the cost of that capability. For pure-sync view models that never need to `await` a handler (the vast majority of XAML/Avalonia/WinUI scenarios), **Fody is the right choice**: it is faster than hand-written code and allocates nothing. For scenarios where the setter needs to wait for async work to complete before returning (e.g., async validation before notifying observers; coordinated async state transitions), ZA.Notify is the only library that supports it.
+**ZA.Notify is the only library here that supports async handlers.** The trade-off is the cost of that capability. For pure-sync view models that never need to `await` a handler (the vast majority of XAML/Avalonia/WinUI scenarios), **Fody is the right choice**: it is faster than hand-written code in this run and allocates nothing. For scenarios where the setter needs to wait for async work to complete before returning (e.g., async validation before notifying observers; coordinated async state transitions), ZA.Notify is the only library that supports it.
 
 ### Where the allocations come from
 
-`NotifyAllocationBenchmarks`, same run. The view model declares both `PropertyChanging` and `PropertyChanged`; "five subscribers" means five `PropertyChanged` handlers with the default parallel dispatch. Ratio is relative to the `string` setter with no subscribers.
+`NotifyAllocationBenchmarks`, three launches on the same machine. The view model declares both `PropertyChanging` and `PropertyChanged`; "five subscribers" means five `PropertyChanged` handlers with the default parallel dispatch. Ratio is relative to the `string` setter with no subscribers in the same run. The launch range is given for each ratio. BenchmarkDotNet shows no allocation for any of these rows, and `AllocationTests` gates the 0 B.
 
-| Setter | No subscribers | Five subscribers | Ratio, .NET 10: none → five |
-|---|---:|---:|---|
-| `string` property | 0 B | 0 B | 1.00 → 2.33 |
-| `int` property | 0 B | 0 B | 0.74 → 3.31 |
+| Setter | No subscribers | Five subscribers | Ratio, .NET 10: none → five | Launch range, none → five |
+|---|---:|---:|---|---|
+| `string` property | 0 B | 0 B | 1.00 → 3.12 | n/a → 2.90–3.38 |
+| `int` property | 0 B | 0 B | 0.56 → 4.41 | 0.50–0.62 → 4.13–4.76 |
 
 Version 1.3 allocated 40 B for the `string` property with subscribers and 88 B for the `int` property: the args object plus a 24 B box each for the old and the new value.
 <!-- BENCH:END -->
@@ -66,20 +65,26 @@ The test suite gates these numbers in `tests/ZeroAlloc.Notify.Tests/AllocationTe
 Every generated setter and `Raise*Async` method copies the event's handler to a local, checks it for subscribers, and only then creates the args. Simplified, for a property on a class with `PropertyChanged`:
 
 ```csharp
-public async ValueTask SetCountAsync(int value, CancellationToken ct = default)
+public ValueTask SetCountAsync(int value, CancellationToken ct = default)
 {
-    if (EqualityComparer<int>.Default.Equals(_count, value)) return;
-    var __old = _count;
-    _count = value;
-    var __changed = _propertyChangedAsync;
-    if (__changed.Count != 0)
-        await __changed.InvokeAsync(AsyncPropertyChangedEventArgs.Create<int>(nameof(Count), __old, value), ct);
+    try
+    {
+        if (EqualityComparer<int>.Default.Equals(_count, value)) return default;
+        var __old = _count;
+        _count = value;
+        var __changed = _propertyChangedAsync;
+        if (__changed.Count != 0)
+            return __changed.InvokeAsync(AsyncPropertyChangedEventArgs.Create<int>(nameof(Count), __old, value), ct);
+        return default;
+    }
+    catch (OperationCanceledException e) { return __NotifyCanceledAsync(e); }
+    catch (Exception e) { return ValueTask.FromException(e); }
 }
 ```
 
 ### 2. ValueTask
 
-All async paths return `ValueTask`. When there are no subscribers, or every handler completes synchronously, the setter completes synchronously and its async state machine is never moved to the heap.
+All async paths return `ValueTask`. The setter is a plain method, not an `async` one: with an unchanged value, no subscribers, or handlers that complete synchronously it returns without a state machine, and a handler that has not completed hands its own task back to the caller. Only a pending `PropertyChanging` handler makes the rest of the setter continue in an `async` method. A failure still comes back through the returned task, and a cancellation ends it `Canceled` with the original exception. The `catch` clauses and `__NotifyCanceledAsync` in the snippet above are what the generator emits for this.
 
 ### 3. Struct Event Args with Unboxed Values
 
@@ -99,13 +104,6 @@ A `PropertyValue` holds a reference-type value as the reference itself, and a va
 ### 4. Compile-Time Code Generation
 
 The Roslyn source generator analyzes your code at compile time and emits the dispatch code. No reflection happens at runtime.
-
-## Benchmark Environment
-
-- **Framework**: .NET 10.0.12, X64 RyuJIT x86-64-v3
-- **Processor**: Intel Core i9-12900HK
-- **OS**: Windows 11
-- **BenchmarkDotNet Version**: 0.15.8
 
 ## Running Benchmarks
 

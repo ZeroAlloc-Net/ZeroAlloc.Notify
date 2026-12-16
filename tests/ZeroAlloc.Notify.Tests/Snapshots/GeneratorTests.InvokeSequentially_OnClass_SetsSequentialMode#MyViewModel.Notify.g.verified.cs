@@ -15,14 +15,14 @@ partial class MyViewModel : global::ZeroAlloc.Notify.INotifyPropertyChangedAsync
     #pragma warning disable MA0046
     public event global::ZeroAlloc.AsyncEvents.AsyncEvent<global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs> PropertyChangedAsync
     {
-        add => _propertyChangedAsync.Register(value);
-        remove => _propertyChangedAsync.Unregister(value);
+        add => this._propertyChangedAsync.Register(value);
+        remove => this._propertyChangedAsync.Unregister(value);
     }
     #pragma warning restore MA0046
 
     protected global::System.Threading.Tasks.ValueTask RaisePropertyChangedAsync<__TValue>(string propertyName, __TValue oldValue, __TValue newValue, global::System.Threading.CancellationToken ct = default)
     {
-        var __handler = _propertyChangedAsync;
+        var __handler = this._propertyChangedAsync;
         if (__handler.Count == 0) return default;
         return __handler.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs.Create(propertyName, oldValue, newValue), ct);
     }
@@ -35,18 +35,18 @@ partial class MyViewModel : global::ZeroAlloc.Notify.INotifyPropertyChangedAsync
 
     public string Name
     {
-        get => _name;
-        private set => _name = value;
+        get => this._name;
+        private set => this._name = value;
     }
 
     public global::System.Threading.Tasks.ValueTask SetNameAsync(string value, global::System.Threading.CancellationToken ct = default)
     {
         try
         {
-            if (global::System.Collections.Generic.EqualityComparer<string>.Default.Equals(_name, value)) return default;
-            var __old = _name;
-            _name = value;
-            var __changed = _propertyChangedAsync;
+            if (global::System.Collections.Generic.EqualityComparer<string>.Default.Equals(this._name, value)) return default;
+            var __old = this._name;
+            this._name = value;
+            var __changed = this._propertyChangedAsync;
             if (__changed.Count != 0)
                 return __changed.InvokeAsync(global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs.Create<string>(nameof(Name), __old, value), ct);
             return default;

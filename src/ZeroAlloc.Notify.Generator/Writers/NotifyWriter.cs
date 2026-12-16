@@ -137,8 +137,8 @@ internal static class NotifyWriter
         sb.AppendLine("    #pragma warning disable MA0046");
         sb.AppendLine($"    public event global::ZeroAlloc.AsyncEvents.AsyncEvent<{argsType}> {eventName}");
         sb.AppendLine("    {");
-        sb.AppendLine($"        add => {fieldName}.Register(value);");
-        sb.AppendLine($"        remove => {fieldName}.Unregister(value);");
+        sb.AppendLine($"        add => this.{fieldName}.Register(value);");
+        sb.AppendLine($"        remove => this.{fieldName}.Unregister(value);");
         sb.AppendLine("    }");
         sb.AppendLine("    #pragma warning restore MA0046");
         sb.AppendLine();
@@ -146,7 +146,7 @@ internal static class NotifyWriter
         // handler is copied to a local before the check.
         sb.AppendLine(raiseSignature);
         sb.AppendLine("    {");
-        sb.AppendLine($"        var __handler = {fieldName};");
+        sb.AppendLine($"        var __handler = this.{fieldName};");
         sb.AppendLine("        if (__handler.Count == 0) return default;");
         sb.AppendLine($"        return __handler.InvokeAsync({argsExpression}, ct);");
         sb.AppendLine("    }");
@@ -156,7 +156,7 @@ internal static class NotifyWriter
     private static void WriteFieldMembers(StringBuilder sb, NotifyClassModel model)
     {
         if (model.Fields.Count > 0)
-            WriteCancellationHelper(sb);
+            WriteCancellationHelper(sb, model);
         foreach (var field in model.Fields)
             WriteFieldMember(sb, model, field);
     }
@@ -168,9 +168,9 @@ internal static class NotifyWriter
     /// so the returned task is Canceled and awaiting it throws the original instance. Failure path
     /// only, so it may allocate.
     /// </summary>
-    private static void WriteCancellationHelper(StringBuilder sb)
+    private static void WriteCancellationHelper(StringBuilder sb, NotifyClassModel model)
     {
-        sb.AppendLine("    private static async global::System.Threading.Tasks.ValueTask __NotifyCanceledAsync(global::System.OperationCanceledException exception)");
+        sb.AppendLine($"    private static async global::System.Threading.Tasks.ValueTask {model.CanceledHelperName}(global::System.OperationCanceledException exception)");
         sb.AppendLine("    {");
         sb.AppendLine("        await global::System.Threading.Tasks.Task.CompletedTask;");
         sb.AppendLine("        global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception).Throw();");
@@ -182,8 +182,8 @@ internal static class NotifyWriter
     {
         sb.AppendLine($"    public {field.TypeName} {field.PropertyName}");
         sb.AppendLine("    {");
-        sb.AppendLine($"        get => {field.FieldName};");
-        sb.AppendLine($"        private set => {field.FieldName} = value;");
+        sb.AppendLine($"        get => this.{field.FieldName};");
+        sb.AppendLine($"        private set => this.{field.FieldName} = value;");
         sb.AppendLine("    }");
         sb.AppendLine();
         WriteSetter(sb, model, field);
@@ -211,23 +211,23 @@ internal static class NotifyWriter
         sb.AppendLine("    {");
         sb.AppendLine("        try");
         sb.AppendLine("        {");
-        sb.AppendLine($"            if (global::System.Collections.Generic.EqualityComparer<{field.TypeName}>.Default.Equals({field.FieldName}, value)) return default;");
-        sb.AppendLine($"            var __old = {field.FieldName};");
+        sb.AppendLine($"            if (global::System.Collections.Generic.EqualityComparer<{field.TypeName}>.Default.Equals(this.{field.FieldName}, value)) return default;");
+        sb.AppendLine($"            var __old = this.{field.FieldName};");
         if (model.NotifyPropertyChanging)
         {
-            sb.AppendLine("            var __changing = _propertyChangingAsync;");
+            sb.AppendLine("            var __changing = this._propertyChangingAsync;");
             sb.AppendLine("            if (__changing.Count != 0)");
             sb.AppendLine("            {");
             sb.AppendLine($"                var __pending = __changing.InvokeAsync({ArgsExpression(field, "global::ZeroAlloc.Notify.AsyncPropertyChangingEventArgs")}, {ModeOverride(model, field)}ct);");
             sb.AppendLine("                if (!__pending.IsCompletedSuccessfully)");
-            sb.AppendLine($"                    return __Set{field.PropertyName}ContinueAsync(__pending, __old, value, ct);");
+            sb.AppendLine($"                    return this.{field.ContinuationName}(__pending, __old, value, ct);");
             sb.AppendLine("                __pending.GetAwaiter().GetResult();");
             sb.AppendLine("            }");
         }
-        sb.AppendLine($"            {field.FieldName} = value;");
+        sb.AppendLine($"            this.{field.FieldName} = value;");
         if (model.NotifyPropertyChanged)
         {
-            sb.AppendLine("            var __changed = _propertyChangedAsync;");
+            sb.AppendLine("            var __changed = this._propertyChangedAsync;");
             sb.AppendLine("            if (__changed.Count != 0)");
             sb.AppendLine($"                return __changed.InvokeAsync({ArgsExpression(field, "global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs")}, {ModeOverride(model, field)}ct);");
         }
@@ -235,7 +235,7 @@ internal static class NotifyWriter
         sb.AppendLine("        }");
         sb.AppendLine("        catch (global::System.OperationCanceledException __oce)");
         sb.AppendLine("        {");
-        sb.AppendLine("            return __NotifyCanceledAsync(__oce);");
+        sb.AppendLine($"            return {model.CanceledHelperName}(__oce);");
         sb.AppendLine("        }");
         sb.AppendLine("        catch (global::System.Exception __ex)");
         sb.AppendLine("        {");
@@ -249,22 +249,24 @@ internal static class NotifyWriter
     // runs after it, in the same order as before.
     private static void WriteSetterContinuation(StringBuilder sb, NotifyClassModel model, ObservableFieldModel field)
     {
-        sb.AppendLine($"    private async global::System.Threading.Tasks.ValueTask __Set{field.PropertyName}ContinueAsync(global::System.Threading.Tasks.ValueTask __pending, {field.TypeName} __old, {field.TypeName} value, global::System.Threading.CancellationToken ct)");
+        // Private, so its parameters are free to carry the generated prefix; the fields are
+        // reached through this either way.
+        sb.AppendLine($"    private async global::System.Threading.Tasks.ValueTask {field.ContinuationName}(global::System.Threading.Tasks.ValueTask __pending, {field.TypeName} __old, {field.TypeName} __value, global::System.Threading.CancellationToken __ct)");
         sb.AppendLine("    {");
         sb.AppendLine("        await __pending.ConfigureAwait(false);");
-        sb.AppendLine($"        {field.FieldName} = value;");
+        sb.AppendLine($"        this.{field.FieldName} = __value;");
         if (model.NotifyPropertyChanged)
         {
-            sb.AppendLine("        var __changed = _propertyChangedAsync;");
+            sb.AppendLine("        var __changed = this._propertyChangedAsync;");
             sb.AppendLine("        if (__changed.Count != 0)");
-            sb.AppendLine($"            await __changed.InvokeAsync({ArgsExpression(field, "global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs")}, {ModeOverride(model, field)}ct).ConfigureAwait(false);");
+            sb.AppendLine($"            await __changed.InvokeAsync({ArgsExpression(field, "global::ZeroAlloc.Notify.AsyncPropertyChangedEventArgs", "__value")}, {ModeOverride(model, field)}__ct).ConfigureAwait(false);");
         }
         sb.AppendLine("    }");
         sb.AppendLine();
     }
 
-    private static string ArgsExpression(ObservableFieldModel field, string argsType)
-        => $"{argsType}.Create<{field.TypeName}>(nameof({field.PropertyName}), __old, value)";
+    private static string ArgsExpression(ObservableFieldModel field, string argsType, string valueName = "value")
+        => $"{argsType}.Create<{field.TypeName}>(nameof({field.PropertyName}), __old, {valueName})";
 
     private static string ModeOverride(NotifyClassModel model, ObservableFieldModel field)
         => field.Sequential && !model.ClassLevelSequential

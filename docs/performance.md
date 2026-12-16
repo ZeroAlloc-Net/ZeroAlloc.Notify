@@ -18,39 +18,38 @@ Before 2.0.0 the args were a `sealed class` with `object?` values: 40 B per rais
 ### Property Notifications — 4-way comparison
 
 <!-- BENCH:START -->
-_Last refreshed: 2026-11-21_
+_Last refreshed: 2026-12-16_
 
 ```
-BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-AMD EPYC 7763 2.59GHz, 1 CPU, 4 logical and 2 physical cores
-.NET SDK 11.0.100
-  [Host]     : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v3
-  DefaultJob : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v3
+BenchmarkDotNet v0.15.8, Windows 11 (10.0.26300)
+12th Gen Intel Core i9-12900HK 2.50GHz, 1 CPU, 20 logical and 14 physical cores
+.NET SDK 11.0.101
+  [Host] : .NET 10.0.16, X64 RyuJIT x86-64-v3
 ```
 
 > Allocations are exact. Speed is shown as same-run ratios; absolute timings are not published.
 
-Measured with version 2.0 by the `full` job of the Benchmarks workflow, on a GitHub-hosted Linux runner, on .NET 10, out of process, in one launch. Ratio is each row's mean time relative to the hand-written `INotifyPropertyChanged` in the same run. A shared runner is noisier than a pinned, idle machine, so treat differences of a few hundredths as noise. All four libraries have five handlers attached, to mirror a realistic MVVM scenario. CommunityToolkit.Mvvm 8.4.2, PropertyChanged.Fody 4.1.0.
+Measured on a dedicated machine, a laptop on AC power in the high performance plan, with .NET 10, out of process, in three launches (`--launchCount 3`), not pinned to cores. Ratio is each row's mean time relative to the hand-written `INotifyPropertyChanged` in the same run, and the range is the lowest and highest ratio of the three launches. All four libraries have five handlers attached, to mirror a realistic MVVM scenario. CommunityToolkit.Mvvm 8.4.2, PropertyChanged.Fody 4.1.0. The earlier table came from a shared Linux runner in one launch.
 
-| Library | Ratio, .NET 10 | Allocated | Async support |
-|---|---:|---:|:---:|
-| Manual `INotifyPropertyChanged` (baseline) | 1.00 | 24 B | ❌ |
-| PropertyChanged.Fody | **0.76** | **0 B** | ❌ |
-| CommunityToolkit.Mvvm | 1.35 | 0 B | ❌ |
-| **ZeroAlloc.Notify** | **1.52** | **0 B** | ✅ |
+| Library | Ratio, .NET 10 | Launch range | Allocated | Async support |
+|---|---:|---:|---:|:---:|
+| Manual `INotifyPropertyChanged` (baseline) | 1.00 | | 24 B | ❌ |
+| PropertyChanged.Fody | **0.89** | 0.88–0.89 | **0 B** | ❌ |
+| CommunityToolkit.Mvvm | 1.68 | 1.65–1.73 | 0 B | ❌ |
+| **ZeroAlloc.Notify** | **1.60** | 1.56–1.64 | **0 B** | ✅ |
 
-**Honest framing**: ZA.Notify is the slowest of the four in this run: slower than a hand-written `INotifyPropertyChanged`, Fody and CommunityToolkit.Mvvm. Its 0 B is what this run measured, and `AllocationTests` gates it exactly. The view model also declares `PropertyChanging`, which has no subscribers here, so its args are never created. The other three are pure sync and cannot `await` propagation.
+**Honest framing**: ZA.Notify is the slower than a hand-written `INotifyPropertyChanged` and Fody in this run, and a little faster than CommunityToolkit.Mvvm. Its 0 B is what this run measured, and `AllocationTests` gates it exactly. The view model also declares `PropertyChanging`, which has no subscribers here, so its args are never created. The other three are pure sync and cannot `await` propagation.
 
-**ZA.Notify is the only library here that supports async handlers.** The trade-off is the cost of that capability. For pure-sync view models that never need to `await` a handler (the vast majority of XAML/Avalonia/WinUI scenarios), **Fody is the right choice**: it is faster than hand-written code and allocates nothing. For scenarios where the setter needs to wait for async work to complete before returning (e.g., async validation before notifying observers; coordinated async state transitions), ZA.Notify is the only library that supports it.
+**ZA.Notify is the only library here that supports async handlers.** The trade-off is the cost of that capability. For pure-sync view models that never need to `await` a handler (the vast majority of XAML/Avalonia/WinUI scenarios), **Fody is the right choice**: it is faster than hand-written code in this run and allocates nothing. For scenarios where the setter needs to wait for async work to complete before returning (e.g., async validation before notifying observers; coordinated async state transitions), ZA.Notify is the only library that supports it.
 
 ### Where the allocations come from
 
-`NotifyAllocationBenchmarks`, same run. The view model declares both `PropertyChanging` and `PropertyChanged`; "five subscribers" means five `PropertyChanged` handlers with the default parallel dispatch. Ratio is relative to the `string` setter with no subscribers.
+`NotifyAllocationBenchmarks`, three launches on the same machine. The view model declares both `PropertyChanging` and `PropertyChanged`; "five subscribers" means five `PropertyChanged` handlers with the default parallel dispatch. Ratio is relative to the `string` setter with no subscribers in the same run. The launch range is given for each ratio. BenchmarkDotNet shows no allocation for any of these rows, and `AllocationTests` gates the 0 B.
 
-| Setter | No subscribers | Five subscribers | Ratio, .NET 10: none → five |
-|---|---:|---:|---|
-| `string` property | 0 B | 0 B | 1.00 → 2.33 |
-| `int` property | 0 B | 0 B | 0.74 → 3.31 |
+| Setter | No subscribers | Five subscribers | Ratio, .NET 10: none → five | Launch range, none → five |
+|---|---:|---:|---|---|
+| `string` property | 0 B | 0 B | 1.00 → 3.12 | n/a → 2.90–3.38 |
+| `int` property | 0 B | 0 B | 0.56 → 4.41 | 0.50–0.62 → 4.13–4.76 |
 
 Version 1.3 allocated 40 B for the `string` property with subscribers and 88 B for the `int` property: the args object plus a 24 B box each for the old and the new value.
 <!-- BENCH:END -->

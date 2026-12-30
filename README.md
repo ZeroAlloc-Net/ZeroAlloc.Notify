@@ -65,14 +65,14 @@ The generator writes the `Name` and `Age` properties, the `SetNameAsync` and `Se
 
 One property change with five handlers attached, .NET 10, all four libraries in one BenchmarkDotNet run. Allocations are exact; the ratio is each library's time against a hand-written `INotifyPropertyChanged` in the same run. Absolute timings are not published.
 
-| Library | Ratio | Allocated | Async handlers |
-|---|---:|---:|:---:|
-| Manual `INotifyPropertyChanged` | 1.00 | 24 B | no |
-| PropertyChanged.Fody | 0.76 | 0 B | no |
-| CommunityToolkit.Mvvm | 1.35 | 0 B | no |
-| **ZeroAlloc.Notify** | **1.52** | **0 B** | **yes** |
+| Library | Ratio | Launch range | Allocated | Async handlers |
+|---|---:|---:|---:|:---:|
+| Manual `INotifyPropertyChanged` | 1.00 | | 24 B | no |
+| PropertyChanged.Fody | 0.89 | 0.88–0.89 | 0 B | no |
+| CommunityToolkit.Mvvm | 1.68 | 1.65–1.73 | 0 B | no |
+| **ZeroAlloc.Notify** | **1.60** | 1.56–1.64 | **0 B** | **yes** |
 
-Awaitable handlers have a cost: Notify is slower than hand-written code, Fody and CommunityToolkit.Mvvm. For purely synchronous view models, Fody is the faster choice. Measured with version 2.0 on a GitHub-hosted runner; the test suite also gates the 0 B. Allocation breakdown, design notes and full numbers: [docs/performance.md](https://github.com/ZeroAlloc-Net/ZeroAlloc.Notify/blob/main/docs/performance.md).
+Awaitable handlers have a cost: Notify is slower than hand-written code and Fody. For purely synchronous view models, Fody is the faster choice. Measured with version 2.0 on a laptop, an i9-12900HK on Windows 11 with .NET 10.0.16, three launches, not pinned to cores; the test suite also gates the 0 B. Allocation breakdown, design notes and full numbers: [docs/performance.md](https://github.com/ZeroAlloc-Net/ZeroAlloc.Notify/blob/main/docs/performance.md).
 
 ## Learn more
 

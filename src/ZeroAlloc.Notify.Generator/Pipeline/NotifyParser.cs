@@ -43,6 +43,14 @@ internal static class NotifyParser
         var notifyCollection = HasAttr(attrs, NotifyCollectionFqn);
         var notifyErrors     = HasAttr(attrs, NotifyErrorsFqn);
 
+        // Names the generated private helpers must not take: every member of the type and of its
+        // base types, plus the helpers already named for this type.
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        for (var t = type; t is not null; t = t.BaseType)
+        {
+            foreach (var name in t.MemberNames) taken.Add(name);
+        }
+
         var fields = new List<ObservableFieldModel>();
         foreach (var member in type.GetMembers())
         {
@@ -51,7 +59,9 @@ internal static class NotifyParser
             if (!HasAttr(fieldAttrs, ObservablePropFqn)) continue;
             var sequential = classSequential || HasAttr(fieldAttrs, InvokeSeqFqn);
             var propName = ToPascalCase(f.Name.TrimStart('_'));
-            fields.Add(new ObservableFieldModel(f.Name, propName, f.Type.ToDisplayString(), sequential));
+            fields.Add(new ObservableFieldModel(
+                f.Name, propName, f.Type.ToDisplayString(), sequential,
+                Unique(taken, $"__Set{propName}ContinueAsync")));
         }
 
         var displayName = type.ToDisplayString();
@@ -64,7 +74,18 @@ internal static class NotifyParser
             TypeDeclarations.Headers(type),
             notifyChanged, notifyChanging, notifyCollection, notifyErrors, classSequential,
             new EquatableArray<ObservableFieldModel>(fields.ToImmutableArray()),
+            Unique(taken, "__NotifyCanceledAsync"),
             Check(type, displayName, location, ct));
+    }
+
+    /// <summary>
+    /// <paramref name="name"/>, with underscores prepended until no member of the type or of its base
+    /// types, and no helper named before it, uses it. The name is then recorded as taken.
+    /// </summary>
+    private static string Unique(HashSet<string> taken, string name)
+    {
+        while (!taken.Add(name)) name = "_" + name;
+        return name;
     }
 
     /// <summary>

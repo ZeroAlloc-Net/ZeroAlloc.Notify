@@ -16,6 +16,10 @@ namespace ZeroAlloc.Notify.Generator.Models;
 /// The headers of the partial declarations the members go into: the containing types, outermost
 /// first, then the type itself.
 /// </param>
+/// <param name="CanceledHelperName">
+/// The name of the private helper that ends a setter's task Canceled, chosen so that it collides
+/// with no member of the type or of its base types.
+/// </param>
 /// <param name="Diagnostic">Why nothing is generated for the type, or null when it is generated.</param>
 internal sealed record NotifyClassModel(
     string QualifiedName,
@@ -29,6 +33,7 @@ internal sealed record NotifyClassModel(
     bool NotifyDataErrorInfo,
     bool ClassLevelSequential,
     EquatableArray<ObservableFieldModel> Fields,
+    string CanceledHelperName,
     DiagnosticInfo? Diagnostic)
 {
     public string HintName => HintNames.ForNotify(QualifiedName);

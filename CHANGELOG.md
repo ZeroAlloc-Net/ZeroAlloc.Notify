@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.3](https://github.com/ZeroAlloc-Net/ZeroAlloc.Notify/compare/v2.0.2...v2.0.3) (2026-12-30)
+
+
+### Performance Improvements
+
+* skip the async state machine in generated setters ([#346](https://github.com/ZeroAlloc-Net/ZeroAlloc.Notify/issues/346)) ([62e2f7e](https://github.com/ZeroAlloc-Net/ZeroAlloc.Notify/commit/62e2f7e3c1df31d3fb9c8c6170a922172ea19606))
+
 ## [2.0.2](https://github.com/ZeroAlloc-Net/ZeroAlloc.Notify/compare/v2.0.1...v2.0.2) (2026-11-23)
 
 
